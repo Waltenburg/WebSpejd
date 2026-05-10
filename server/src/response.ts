@@ -36,6 +36,17 @@ export class Response {
     }
 
     /**
+     * Create new ok http response with a json payload.
+     *
+     * @param payload the payload that will be converted to json.
+     * @returns a new response.
+     */
+    public static json(payload: object): Response {
+        return Response.ok(JSON.stringify(payload))
+            .setHeader("Content-Type", "application/json");
+    }
+
+    /**
      * Create new redirect http response.
      *
      * @param path the path to redirect to
@@ -194,7 +205,7 @@ const determineContentType = (path: string): Mime => {
  * @param connection the connection with the client
  * @param response the response to send to the client
  */
-export function send_response(connection: http.ServerResponse, response: Response) {
+export function sendResponse(connection: http.ServerResponse, response: Response) {
     try{
         for(let header in response.headers) {
             connection.setHeader(header, response.headers[header]);

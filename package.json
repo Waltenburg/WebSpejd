@@ -16,6 +16,7 @@
         "build": "npm run build -w core -w server -w client",
         "clean": "rm -rf */tsconfig.tsbuildinfo core/target client/target server/target",
         "build:watch": "npx tsc --build --watch -w core -w server -w client",
-        "generateDatabase": "node server/target/database/generateDatabase.js"
+        "generateDatabase": "node server/target/database/generateDatabase.js",
+        "clean": "rm -rf */tsconfig.tsbuildinfo core/target client/target server/target"
     }
 }

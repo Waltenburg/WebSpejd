@@ -8,7 +8,8 @@
         "jsx": "react",
         "jsxFactory": "elements.createElement",
         "paths": {
-            "@webspejd/core/*": [ "../core/src/*" ]
+            "@webspejd/core/*": [ "../core/src/*" ],
+            "@webspejd/server/*": [ "./src/*" ]
         }
     },
     "include": [ "src/*", "src/**/*" ],

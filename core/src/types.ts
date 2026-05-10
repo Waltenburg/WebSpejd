@@ -1,19 +1,29 @@
-/** Information about a location. */
-export interface Location {
-    id: number;
-    name: string;
-    team: string;
-    open: boolean;
-    lastUpdate: Date;
-}
+import * as validation from "./validation.js";
 
-export interface Route{
-    id: number;
-    fromLocationId: number;
-    toLocationId: number;
-    is_open: boolean;
-    distance?: number;
-}
+export const Location = validation.zod.object({
+    id: validation.zod.number(),
+    name: validation.zod.string(),
+    team: validation.zod.string(),
+    open: validation.Boolean,
+    // TODO: use date
+    // lastUpdate: validation.AnyNumber,
+});
+
+/** Information about a location. */
+export type Location = validation.zod.infer<typeof Location>;
+
+export const Route = validation.zod.object({
+    id: validation.zod.number(),
+    fromLocationId: validation.zod.number(),
+    toLocationId: validation.zod.number(),
+    is_open: validation.Boolean,
+    distance: validation.optional(validation.zod.number()),
+});
+
+
+
+export type Route = validation.zod.infer<typeof Route>;
+
 
 export interface FullRouteInfo extends Omit<Route, 'fromLocationId' | 'toLocationId'> {
     from: Location;
@@ -37,15 +47,28 @@ export interface FullPatrolInfo extends Patrol, Pick<PatrolUpdateWithNoId, "curr
 
 
 /** Information about a patrol. */
-export interface Patrol {
+export const Patrol = validation.zod.object({
     /** ID of the patrol. This is a unique identifier for the patrol. */
-    id: number;
+    id: validation.AnyNumber,
     /** Number of the patrol. This is the number that will be displayed to users. Does not have to be unique. */
-    number: string;
+    number: validation.zod.string(),
     /** Name of the patrol */
-    name: string;
+    name: validation.zod.string(),
     /** Whether the patrol is udgået. `true` if the patrol is udgået, `false` otherwise. */
-    udgået: boolean;
+    udgået: validation.Boolean,
+});
+
+/** Information about a patrol. */
+export type Patrol = validation.zod.infer<typeof Patrol>;
+
+/** Patrol with more details including last last update and location. */
+export interface DetailedPatrol extends Patrol {
+    /** The location the patrol is at. */
+    currentLocation?: Location;
+    /** The location the patrol is going to. */
+    targetLocation?: Location;
+    /** The time of the last update. */
+    lastChange?: Date;
 }
 
 export interface PatrolUpdateWithNoId {
@@ -64,6 +87,10 @@ export interface PatrolUpdate extends PatrolUpdateWithNoId {
     /** Id of the checkin. */
     id: number;
 }
+
+export const User = validation.zod.object({
+    locationId: validation.AnyNumber,
+});
 
 /** Information about a user as it is stored in the database */
 export interface User{

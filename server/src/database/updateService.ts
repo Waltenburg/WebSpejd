@@ -96,8 +96,8 @@ export class UpdateService extends ServiceBase {
      * @param patrol patrolId the patrol to get the latest `PatrolUpdate` of
      * @returns A `PatrolUpdate` object representing the latest update of the patrol or `null` if no updates exist or the patrol does not exist
      */
-    latestUpdateOfPatrol(patrol: number): PatrolUpdate | null{
-        return this.updatesOfPatrol(patrol, 1)[0] || null;
+    latestUpdateOfPatrol(patrol: number): PatrolUpdate | undefined {
+        return this.updatesOfPatrol(patrol, 1)[0];
     }
 
     /** Check patrol in or out of post.

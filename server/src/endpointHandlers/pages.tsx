@@ -1,50 +1,49 @@
 import * as elements from 'typed-html';
-import { LocationService, UpdateService, PatrolService } from "../databaseBarrel.js";
 import { Endpoints } from "@webspejd/core/endpoints.js";
 import { Response } from '../response.js';
-import { getPatrolStatusTable } from './patrolStatusHandler.js';
-import { getLocationStatusTable as getLocationStatusTable } from './locationStatusHandler.js';
-import { getPatrolUpdatesTable } from './patrolUpdatesHandler.js';
+import { getDetailedPatrols } from './patrolStatusHandler.js';
+import { getLocationStatusTable, locationsWithPatrolCount, } from './locationStatusHandler.js';
+import { getPatrolUpdatesTable, getDetailedUpdates } from './patrolUpdatesHandler.js';
 import { getLocationConfigTable } from './LocationConfigHandler.js';
-import { getRouteConfigTable } from './RouteConfigHandler.js';
 import { getPatrolConfigTable } from './patrolConfigHandler.js';
 import { anchorToAddPatrolUpdatePage, multiSelectDropdown } from './HTMLGeneral.js';
-import { table as html_RouteTable } from './RouteConfigHandler.js';
 import { SortType } from '../database/locationService.js';
 import { env } from 'process';
 import { Request } from "../request.js";
 import * as zod from "zod";
 import * as validation from "@webspejd/core/validation.js";
+import * as view from "../view.js";
+import { Context } from "@webspejd/server/context.js";
 
 // ========================== Endpoint Handler for Pages ==========================
-export const mainMasterPage = async (request: Request, locationService: LocationService, updateService: UpdateService, patrolService: PatrolService): Promise<Response> => {
-    const [locationStatusRes, patrolStatusRes, patrolUpdatesRes] = await Promise.all([
-        getLocationStatusTable(request, locationService),
-        getPatrolStatusTable(request, locationService, patrolService, updateService),
-        getPatrolUpdatesTable(request, updateService, locationService, patrolService)
-    ]);
+export const mainMasterPage = async (context: Context, _request: Request): Promise<Response> => {
+    const locationsTable = view.locationTable(locationsWithPatrolCount(context));
+    const patrolTable = view.patrolTable(getDetailedPatrols(context), false);
+    const updateSelection = view.UpdateTableSelection.Everything
+    const updateTable = view.updateTable(
+            getDetailedUpdates(context, context.update.lastUpdates(20), updateSelection),
+            updateSelection,
+    );
 
     const content = <div id="content">
         <h1>Status på lokationer</h1>
-        {locationStatusRes.content}
+        {locationsTable}
         <a class="button" href={Endpoints.LocationRouteGraphPage}>Vis lokationsgraf</a>
         <a class="button" href={Endpoints.LocationRouteConfigPage}>Konfigurer Lokationer og Ruter</a>
         <h1>Status på patruljer</h1>
-        {patrolStatusRes.content}
+        {patrolTable}
         <a class="button" href={Endpoints.PatrolConfigPage}>Konfigurer Patruljer</a>
         <h1>Seneste patruljeopdateringer</h1>
         {anchorToAddPatrolUpdatePage()}<br></br><br></br>
-        {patrolUpdatesRes.content}
+        {updateTable}
     </div>
     const html = renderMasterPage("Master Oversigt", content);
     return Response.ok(html);
 }
 
-export const locatonAndRouteConfigPage = async (request: Request, locationService: LocationService, updateService: UpdateService, patrolService: PatrolService): Promise<Response> => {
-    const [llocationConfigRes, routeConfigRes] = await Promise.all([
-        getLocationConfigTable(request, locationService),
-        getRouteConfigTable(request, locationService)
-    ]);
+export const locatonAndRouteConfigPage = async (context: Context, request: Request): Promise<Response> => {
+    const locationConfigRes = await getLocationConfigTable(context, request);
+    const routeConfigTable = view.routeConfigTable(context, { showFrom: false, showTo: false });
 
     const content = <div id="content">
         <h1>Konfiguration af lokationer og ruter</h1>
@@ -53,7 +52,7 @@ export const locatonAndRouteConfigPage = async (request: Request, locationServic
             Anvend markdown-format. **Fed**, *kursiv*, # Overskrift</p>
         <div>
             <form id="set-mandskab-page-info-form">
-                <textarea name="info" rows={'4'} cols={'50'}>{locationService.getMandskabPageInfo()}</textarea>
+                <textarea name="info" rows={'4'} cols={'50'}>{context.location.getMandskabPageInfo()}</textarea>
                 <input hx-post={Endpoints.SetInfoOnMandskabPage} type="button" value="Opdater info på mandskabssider" class="button button-primary"
                     hx-include="#set-mandskab-page-info-form"
                     hx-on--after-request="window.location.reload()">
@@ -62,7 +61,7 @@ export const locatonAndRouteConfigPage = async (request: Request, locationServic
         </div>
         <h2>Lokationer</h2>
         <a class="button" href={Endpoints.LocationRouteGraphPage}>Åbn lokationsgraf</a><br/>
-        {llocationConfigRes.content}
+        {locationConfigRes.content}
         For at en lokation kan slettes, må der ikke være nogle:
         <ul>
             <li>Patruljeopdateringer på lokationen</li>
@@ -71,7 +70,7 @@ export const locatonAndRouteConfigPage = async (request: Request, locationServic
         </ul>
         Lokationen kan altid omdøbes.
         <h2>Ruter</h2>
-        {routeConfigRes.content}
+        {routeConfigTable}
         Ruter kan altid slettes eller ændres, også selvom der er patruljer på ruten.
         <br />
         Lokationer kan kun tjekke patruljer ud imod de lokationer, der har en åben rute fra den.
@@ -80,7 +79,7 @@ export const locatonAndRouteConfigPage = async (request: Request, locationServic
     return Response.ok(html);
 }
 
-export const locationRouteGraphPage = async (_request: Request): Promise<Response> => {
+export const locationRouteGraphPage = async (_context: Context, _request: Request): Promise<Response> => {
     const content = <div id="content">
         <h1>Lokationsgraf</h1>
         <p>Dobbelklik på en lokation for at åbne lokationssiden. Træk lokationer rundt, så kortet passer til jeres behov.</p>
@@ -107,8 +106,8 @@ export const locationRouteGraphPage = async (_request: Request): Promise<Respons
     return Response.ok(html);
 }
 
-export const patrolConfigPage = async (request: Request, patrolService: PatrolService): Promise<Response> => {
-    const patrolConfigRes = await getPatrolConfigTable(request, patrolService);
+export async function patrolConfigPage(context: Context, request: Request): Promise<Response> {
+    const patrolConfigRes = await getPatrolConfigTable(context, request);
 
     const content = <div id="content">
         <h1>Konfiguration af patruljer</h1>
@@ -119,12 +118,12 @@ export const patrolConfigPage = async (request: Request, patrolService: PatrolSe
     return Response.ok(html);
 }
 
-export const patrolPage = async (request: Request, patrolService: PatrolService, locationService: LocationService, updateService: UpdateService): Promise<Response> => {
+export async function patrolPage (context: Context, request: Request): Promise<Response> {
     const { patrolId } = validation.parseUrlParams(zod.object({ "patrolId": validation.AnyNumber }), request.url);
     if (Number.isNaN(patrolId)) {
         return Response.badRequest("Invalid patrol id");
     }
-    const patrol = patrolService.patrolInfo(patrolId);
+    const patrol = context.patrol.patrolInfo(patrolId);
     if (!patrol) {
         return Response.notFound("Patrol not found");
     }
@@ -146,7 +145,7 @@ export const patrolPage = async (request: Request, patrolService: PatrolService,
         </div>
         <h2>Patruljeopdateringer</h2>
         <div>
-            {await getPatrolUpdatesTable(request, updateService, locationService, patrolService).then(res => res.content)}
+            {await getPatrolUpdatesTable(context, request).then(res => res.content)}
         </div>
     </div>
 
@@ -154,7 +153,7 @@ export const patrolPage = async (request: Request, patrolService: PatrolService,
     return Response.ok(html);
 }
 
-export const addPatrolUpdatePage = async (request: Request, patrolService: PatrolService, locationService: LocationService): Promise<Response> => {
+export async function addPatrolUpdatePage(context: Context, request: Request): Promise<Response> {
     const { patrolId, locationId } = validation.parseUrlParams(
         zod.object({
             "patrolId": zod.optional(validation.AnyNumber),
@@ -164,8 +163,8 @@ export const addPatrolUpdatePage = async (request: Request, patrolService: Patro
     );
     const userCameFrom = request.headers["referer"] || Endpoints.MainMasterPage;
 
-    const patrolOptions = patrolService.allPatrolIds().map(id => {
-        const patrol = patrolService.patrolInfo(id);
+    const patrolOptions = context.patrol.allPatrolIds().map(id => {
+        const patrol = context.patrol.patrolInfo(id);
         const patrolStr = `#${patrol.number} ${patrol.name}`;
         if (patrol.id === patrolId) {
             // @ts-expect-error
@@ -174,7 +173,7 @@ export const addPatrolUpdatePage = async (request: Request, patrolService: Patro
         return <option value={patrol.id.toString()}>{patrolStr}</option>;
     });
 
-    const locationOptions = locationService.allLocations(SortType.TOPOLOGICAL).map(location => {
+    const locationOptions = context.location.allLocations(SortType.TOPOLOGICAL).map(location => {
         if (location.id === locationId) {
             // @ts-expect-error
             return <option value={location.id.toString()} selected>{location.name}</option>
@@ -191,8 +190,8 @@ export const addPatrolUpdatePage = async (request: Request, patrolService: Patro
                 {multiSelectDropdown({
                     id: "patrol-select",
                     name: 'patrolIds',
-                    options: patrolService.allPatrolIds().map(id => {
-                        const patrol = patrolService.patrolInfo(id);
+                    options: context.patrol.allPatrolIds().map(id => {
+                        const patrol = context.patrol.patrolInfo(id);
                         return {
                             value: patrol.id.toString(),
                             label: `#${patrol.number} ${patrol.name}`
@@ -278,14 +277,14 @@ export const addPatrolUpdatePage = async (request: Request, patrolService: Patro
     return Response.ok(html);
 }
 
-export const locationPage = async (request: Request, locationService: LocationService, updateService: UpdateService, patrolService: PatrolService): Promise<Response> => {
+export async function locationPage(context: Context, request: Request): Promise<Response> {
     const { locationId } = validation.parseUrlParams(validation.LocationId, request.url);
     if (Number.isNaN(locationId)) {
         return Response.badRequest("Invalid location id");
     }
-    const location = locationService.locationInfo(locationId);
+    const location = context.location.locationInfo(locationId);
 
-    const locationIsFirstLocation = locationService.getFirstLocationId() === locationId;
+    const locationIsFirstLocation = context.location.getFirstLocationId() === locationId;
 
     if (!location) {
         return Response.notFound("Location not found");
@@ -321,21 +320,21 @@ export const locationPage = async (request: Request, locationService: LocationSe
             }
         </div>
         <h2>Status</h2>
-        {await getLocationStatusTable(request, locationService).then(res => res.content)}
+        {await getLocationStatusTable(context, request).then(res => res.content)}
 
         <h2>Ruter til lokationen</h2>
         <div class="table-wrapper">
-            {html_RouteTable(locationService, locationService.allRoutesToLocation(location.id), location.id, false, true)}
+             {/*view.routeConfigTable(context, context.location.allRoutesToLocation(location.id), location.id, false, true)*/}
         </div>
 
         <h2>Ruter fra lokationen</h2>
         <div class="table-wrapper">
-            {html_RouteTable(locationService, locationService.allRoutesFromLocation(location.id), location.id, true, false)}
+            {/* view.routeConfigTable(context, context.location.allRoutesFromLocation(location.id), location.id, true, false) */}
         </div>
 
         <h2>Patruljeopdateringer</h2>
         <div>
-            {await getPatrolUpdatesTable(request, updateService, locationService, patrolService).then(res => res.content)}
+            {await getPatrolUpdatesTable(context, request).then(res => res.content)}
         </div>
     </div>;
 

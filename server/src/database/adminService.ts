@@ -1,15 +1,13 @@
-import { Database, ServiceBase, SETTINGS_TABLE } from "./database.js";
-import { User } from "@webspejd/core/types";
+import { Database, ServiceBase } from "./database.js";
+import * as types from "@webspejd/core/types";
+import * as validation from "@webspejd/core/validation.js";
 
 export class AdminService extends ServiceBase {
-    // public readonly settings: { [key: string]: string };
-    
+
     constructor(db: Database) {
         super(db);
-        // this.settings = this.getAllSettings();
     }
-    
-    
+
     /**
      * Get post id matching password.
      *
@@ -18,23 +16,23 @@ export class AdminService extends ServiceBase {
      */
     authenticate(password: string): number | undefined{
         // Check if the password is the master password
-        const masterPassword = this.prepare("SELECT value FROM settings WHERE key = 'master_password'").get() as { value: string };
+        const masterPassword = this.prepare("SELECT value FROM settings WHERE key = 'master_password'")
+            .get() as { value: string };
         if(masterPassword.value === password) {
             return Infinity;
         }
 
         // Check if the password is a post password
-        const user = this.prepare("SELECT * FROM user WHERE password = ?").get(password) as User | undefined;
-        if(user?.locationId == undefined) {
-            return undefined;
-        }
-        return user.locationId;
+        const user = this.prepare("SELECT * FROM user WHERE password = ?").get(password);
+        return validation.zod.optional(types.User).parse(user)?.locationId;
     }
+
 
     addUser(locationId: number, password: string): number {
         const result = this.prepare("INSERT INTO user (locationId, password) VALUES (?, ?)").run(locationId, password);
         return result.lastInsertRowid as number;
     }
+
 
     deleteUser(userId: number): boolean {
         const runResults = this.prepare("DELETE FROM user WHERE id = ?").run(userId);
@@ -51,6 +49,7 @@ export class AdminService extends ServiceBase {
         return rows.map((row) => row.id);
     }
 
+
     /**
      * Get all passwords registered for a location.
      *
@@ -63,22 +62,14 @@ export class AdminService extends ServiceBase {
         return rows;
     }
 
-    setMasterPassword(newPassword: string): void {
-        this.prepare("UPDATE settings SET value = ? WHERE key = 'master_password'").run(newPassword);
-        // this.settings["master_password"] = newPassword;
-    }
 
     /**
-     * Get all settings as key-value pairs.
+     * Set the password for the master user.
      *
-     * @returns dictionary with all settings
+     * @param newPassword the new password.
      */
-    private getAllSettings(): { [key: string]: string } {
-        const rows = this.prepare(`SELECT * FROM ${SETTINGS_TABLE.TABLE_NAME}`).all() as { key: string, value: string }[];
-        const settings: { [key: string]: string } = {};
-        rows.forEach(row => {
-            settings[row.key] = row.value;
-        });
-        return settings;
+    setMasterPassword(newPassword: string): void {
+        this.prepare("UPDATE settings SET value = ? WHERE key = 'master_password'").run(newPassword);
     }
+
 }

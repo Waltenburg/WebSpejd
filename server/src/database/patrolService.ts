@@ -9,7 +9,7 @@ export class PatrolService extends ServiceBase {
     * @param patrolId the id of the patrol to get information about
     * @returns information about the patrol
     */
-    patrolInfo(patrolId: number): Patrol{
+    patrolInfo(patrolId: number): Patrol {
         const patrol = this.prepare("SELECT * FROM patrol WHERE id = ?").get(patrolId) as Patrol | undefined;
         if(!patrol) {
             throw new PatrolNotFoundError(patrolId);
@@ -25,7 +25,7 @@ export class PatrolService extends ServiceBase {
      * @param patrolId the id of the patrol to change
      * @param udgået `true` if the patrol id "udgået", `false` otherwise
      */
-    changePatrolStatus(patrolId: number, udgået: boolean): void{
+    changePatrolStatus(patrolId: number, udgået: boolean): void {
         const result = this.prepare("UPDATE patrol SET udgået = ? WHERE id = ?").run(udgået ? 1 : 0, patrolId);
         if(result.changes === 0)
             throw new PatrolNotFoundError(patrolId);
@@ -62,6 +62,17 @@ export class PatrolService extends ServiceBase {
     allPatrolIds(): number[]{
         const rows = this.prepare("SELECT id FROM patrol ORDER BY number").all() as { id: number }[];
         return rows.map((row) => row.id);
+    }
+
+    /**
+     * Get a list of all patrols.
+     *
+     * @returns a list of all patrols
+     */
+    allPatrols(): Patrol[] {
+        return this.allPatrolIds()
+            .filter(patrolId => patrolId !== undefined)
+            .map(patrolId => this.patrolInfo(patrolId));
     }
 
     allPatrolsWithNoUpdates(): number[] {

@@ -1,34 +1,22 @@
-import { AdminService, LocationService } from "../databaseBarrel.js";
-import { Request, parseForm } from "../request.js";
+import { Context } from "../context.js";
+import { Request } from "../request.js";
 import { Response } from "../response.js";
+import * as validation from "@webspejd/core/validation.js";
 
 interface PasswordRow {
     id: number;
     password: string;
 }
 
-const jsonResponse = (payload: object): Response => {
-    return Response.ok(JSON.stringify(payload))
-        .setHeader("Content-Type", "application/json");
-}
-
-export const getLocationPasswords = async (
-    request: Request,
-    adminService: AdminService,
-    locationService: LocationService
-): Promise<Response> => {
-    const locationId = Number.parseInt(request.url.searchParams.get("locationId") ?? "");
-    if (Number.isNaN(locationId)) {
-        return Response.badRequest("Invalid location id");
-    }
-
-    const location = locationService.locationInfo(locationId);
+export async function getLocationPasswords(context: Context, request: Request): Promise<Response> {
+    const { locationId } = validation.parseForm(validation.LocationId, request.body);
+    const location = context.location.locationInfo(locationId);
     if (!location) {
         return Response.notFound("Location not found");
     }
 
-    const passwords = adminService.passwordsForLocation(locationId);
-    return jsonResponse({
+    const passwords = context.admin.passwordsForLocation(locationId);
+    return Response.json({
         locationId,
         locationName: location.name,
         team: location.team,
@@ -36,38 +24,26 @@ export const getLocationPasswords = async (
     });
 };
 
-export const addLocationPassword = async (
-    request: Request,
-    adminService: AdminService
-): Promise<Response> => {
-    const form = parseForm(request.body ?? null);
-    const locationId = Number.parseInt(form["locationId"] ?? "");
-    const password = (form["password"] ?? "").trim();
+const AddLocationPasswordParams = validation.zod.object({
+    locationId: validation.AnyNumber,
+    password: validation.zod.string().refine(password => password.length !== 0),
+});
 
-    if (Number.isNaN(locationId) || password.length === 0) {
-        return Response.badRequest("Missing location id or password");
-    }
-
-    const userId = adminService.addUser(locationId, password);
+export async function addLocationPassword(context: Context, request: Request): Promise<Response> {
+    const { locationId, password } = validation.parseUrlParams(AddLocationPasswordParams, request.url);
+    const userId = context.admin.addUser(locationId, password);
     const entry: PasswordRow = { id: userId, password };
-    return jsonResponse(entry);
+    return Response.json(entry);
 };
 
-export const deleteLocationPassword = async (
-    request: Request,
-    adminService: AdminService
-): Promise<Response> => {
-    const form = parseForm(request.body ?? null);
-    const userId = Number.parseInt(form["userId"] ?? "");
 
-    if (Number.isNaN(userId)) {
-        return Response.badRequest("Missing password identifier");
-    }
+export async function deleteLocationPassword(context: Context, request: Request): Promise<Response> {
+    const { userId } = validation.parseForm(validation.UserId, request.body);
 
-    const deleted = adminService.deleteUser(userId);
+    const deleted = context.admin.deleteUser(userId);
     if (!deleted) {
         return Response.notFound("Password not found");
     }
 
-    return jsonResponse({ success: true });
+    return Response.json({ success: true });
 };

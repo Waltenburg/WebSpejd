@@ -1,4 +1,5 @@
 import { ServiceBase } from "./database.js";
+import * as validation from "@webspejd/core/validation.js";
 
 export interface LogRow {
     id?: number;
@@ -12,16 +13,18 @@ export interface LogRow {
     message?: string | null;
 }
 
-export interface LogFilter {
-    severity?: string;
-    method?: string;
-    path?: string;
-    status?: number;
-    since?: number;
-    until?: number;
-    limit?: number;
-    offset?: number;
-}
+export const LogFilter = validation.zod.object({
+    severity: validation.zod.optional(validation.zod.string()),
+    method: validation.zod.optional(validation.zod.string()),
+    path: validation.zod.optional(validation.zod.string()),
+    status: validation.zod.optional(validation.AnyNumber),
+    since: validation.zod.optional(validation.AnyNumber),
+    until: validation.zod.optional(validation.AnyNumber),
+    limit: validation.AnyNumber.default(100),
+    offset: validation.zod.optional(validation.AnyNumber),
+});
+
+export type LogFilter = validation.zod.infer<typeof LogFilter>;
 
 export class LogService extends ServiceBase {
     constructor(db: any) {
@@ -45,7 +48,7 @@ export class LogService extends ServiceBase {
         return result.lastInsertRowid as number;
     }
 
-    queryLogs(filter: LogFilter = {}): LogRow[] {
+    queryLogs(filter: LogFilter = { limit: 100 }): LogRow[] {
         const where: string[] = [];
         const params: any[] = [];
 

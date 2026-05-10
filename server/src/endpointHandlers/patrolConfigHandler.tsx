@@ -1,82 +1,60 @@
 import * as elements from 'typed-html';
 import { Endpoints } from '@webspejd/core/endpoints.js';
 import { Response } from '../response.js';
-import { parseForm } from '../request.js';
 import type { Request } from '../request.js';
 import { PatrolService } from '../databaseBarrel.js';
 import { Patrol } from '@webspejd/core/types.js';
 import { getElementById, addClassToElement, removeClassFromElement, isClassOnElement, hxTrigger } from './HTMLGeneral.js';
+import * as validation from "@webspejd/core/validation.js";
+import { Context } from '../context.js';
 
 // ========================== Endpoint Handlers for Patrols CRUD operations  ==========================
 
-export const addPatrol = async (request: Request, patrolService: PatrolService): Promise<Response> => {
-    if(request.body === undefined) {
-        return Response.badRequest();
-    }
+const AddPatrolParams = validation.zod.object({
+    number: validation.zod.string(),
+    name: validation.zod.string(),
+});
 
-    const form = parseForm(request.body);
-    const number = form["number"];
-    const name = form["name"];
-
-    if (!number || !name) {
-        return Response.badRequest();
-    }
-
-    const patrolId = patrolService.addPatrol(number, name);
+export async function addPatrol(context: Context, request: Request): Promise<Response> {
+    const { number, name } = validation.parseForm(AddPatrolParams, request.body);
+    const patrolId = context.patrol.addPatrol(number, name);
     if (patrolId === null) {
         return Response.badRequest();
     }
     return Response.ok();
 }
 
-export const changePatrolStatus = async (request: Request, patrolService: PatrolService): Promise<Response> => {
-    if(request.body === undefined) {
-        return Response.badRequest();
-    }
-    const form = parseForm(request.body);
-    const patrolId = Number.parseInt(form["patrolId"]);
-    const udgået = form["udgået"] === "true";
 
-    if (Number.isNaN(patrolId)) {
-        return Response.badRequest();
-    }
+const ChangePatrolStatusParams = validation.zod.object({
+    patrolId: validation.AnyNumber,
+    udgået: validation.Boolean,
+});
 
-    patrolService.changePatrolStatus(patrolId, udgået);
+export async function changePatrolStatus(context: Context, request: Request): Promise<Response> {
+    const { patrolId, udgået } = validation.parseForm(ChangePatrolStatusParams, request.body);
+    context.patrol.changePatrolStatus(patrolId, udgået);
     return Response.ok();
 }
 
-export const deletePatrol = async (request: Request, patrolService: PatrolService): Promise<Response> => {
-    if(request.body === undefined) {
-        return Response.badRequest();
-    }
-    const form = parseForm(request.body);
-    const patrolId = Number.parseInt(form["patrolId"]);
-
-    if (Number.isNaN(patrolId)) {
-        return Response.badRequest();
-    }
-
-    const success = patrolService.deletePatrol(patrolId);
+export async function deletePatrol(context: Context, request: Request): Promise<Response> {
+    const { patrolId } = validation.parseForm(validation.PatrolId, request.body);
+    const success = context.patrol.deletePatrol(patrolId);
     if (!success) {
         return Response.badRequest();
     }
     return Response.ok();
 }
 
-export const alterPatrolNumberAndName = async (request: Request, patrolService: PatrolService): Promise<Response> => {
-    if(request.body === undefined) {
-        return Response.badRequest();
-    }
-    const form = parseForm(request.body);
-    const patrolId = Number.parseInt(form["patrolId"]);
-    const number = form["number"];
-    const name = form["name"];
 
-    if (Number.isNaN(patrolId) || !number || !name) {
-        return Response.badRequest();
-    }
+export const AlterPatrolParams = validation.zod.object({
+    patrolId: validation.AnyNumber,
+    number: validation.zod.string(),
+    name: validation.zod.string(),
+});
 
-    const success = patrolService.alterPatrolNumberAndName(patrolId, number, name);
+export async function alterPatrolNumberAndName(context: Context, request: Request): Promise<Response> {
+    const { patrolId, number, name } = validation.parseForm(AlterPatrolParams, request.body);
+    const success = context.patrol.alterPatrolNumberAndName(patrolId, number, name);
     if (!success) {
         return Response.badRequest();
     }
@@ -85,18 +63,9 @@ export const alterPatrolNumberAndName = async (request: Request, patrolService: 
 
 // ========================== Getting HTML for Patrols ==========================
 
-export const getPatrolConfigTableRow = async (request: Request, patrolService: PatrolService): Promise<Response> => {
-    if(request.body === undefined) {
-        return Response.badRequest();
-    }
-    const form = parseForm(request.body);
-    const patrolId = Number.parseInt(form["patrolId"]);
-
-    if (Number.isNaN(patrolId)) {
-        return Response.badRequest();
-    }
-
-    const patrol = patrolService.patrolInfo(patrolId);
+export async function getPatrolConfigTableRow(context: Context, request: Request): Promise<Response> {
+    const { patrolId } = validation.parseForm(validation.PatrolId, request.body);
+    const patrol = context.patrol.patrolInfo(patrolId);
     if (!patrol) {
         return Response.badRequest();
     }
@@ -105,30 +74,21 @@ export const getPatrolConfigTableRow = async (request: Request, patrolService: P
     return Response.ok(tableHTML);
 }
 
-export const getPatrolConfigTableBody = async (_request: Request, patrolService: PatrolService): Promise<Response> => {
-    const patrols = patrolService.allPatrolIds().map(id => patrolService.patrolInfo(id));
-    const tableHTML = tableBody(patrolService, patrols);
+export async function getPatrolConfigTableBody(context: Context, _request: Request): Promise<Response> {
+    const patrols = context.patrol.allPatrols();
+    const tableHTML = tableBody(context.patrol, patrols);
     return Response.ok(tableHTML);
 }
 
-export const getPatrolConfigTable = async (_request: Request, patrolService: PatrolService): Promise<Response> => {
-    const patrols = patrolService.allPatrolIds().map(id => patrolService.patrolInfo(id));
-    const tableHTML = table(patrolService, patrols);
+export async function getPatrolConfigTable(context: Context, _request: Request): Promise<Response> {
+    const patrols = context.patrol.allPatrols();
+    const tableHTML = table(context.patrol, patrols);
     return Response.ok(tableHTML);
 }
 
-export const getRenamePatrolRow = async (request: Request, patrolService: PatrolService): Promise<Response> => {
-    if(request.body === undefined) {
-        return Response.badRequest();
-    }
-    const form = parseForm(request.body);
-    const patrolId = Number.parseInt(form["patrolId"]);
-
-    if (Number.isNaN(patrolId)) {
-        return Response.badRequest();
-    }
-
-    const tableHTML = html_renamePatrolRow(patrolService, patrolId);
+export async function getRenamePatrolRow(context: Context, request: Request): Promise<Response> {
+    const { patrolId } = validation.parseForm(validation.PatrolId, request.body);
+    const tableHTML = html_renamePatrolRow(context.patrol, patrolId);
     return Response.ok(tableHTML);
 }
 
@@ -137,10 +97,12 @@ enum ids {
     table = "patrol-config-table",
     tableBody = "patrol-config-table-body",
 }
+
 enum classes {
     renaming = "renaming",
     deleting = "deleting"
 }
+
 enum hxTriggers {
     fetchPatrolRow = "fetchPatrolRow",
     fetchPatrolTable = "fetchPatrolTable"

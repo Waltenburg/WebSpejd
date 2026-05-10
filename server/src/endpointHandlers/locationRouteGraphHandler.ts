@@ -3,6 +3,7 @@ import type { PatrolUpdate } from '@webspejd/core/types.js';
 import type { LocationService, PatrolService, UpdateService } from '../databaseBarrel.js';
 import { parseForm, Request } from '../request.js';
 import { Response } from '../response.js';
+import { Context } from '../context.js';
 
 interface Position {
     x: number;
@@ -111,17 +112,17 @@ const latestActivePatrolUpdates = (patrolService: PatrolService, updateService: 
     return updates;
 };
 
-export const getLocationRouteGraphData = async (_request: Request, locationService: LocationService, patrolService: PatrolService, updateService: UpdateService): Promise<Response> => {
-    const locationIds = locationService.allLocationIds();
-    const firstLocationId = locationService.getFirstLocationId();
-    const routes = locationService.allRoutes();
+export async function getLocationRouteGraphData(context: Context, _request: Request): Promise<Response> {
+    const locationIds = context.location.allLocationIds();
+    const firstLocationId = context.location.getFirstLocationId();
+    const routes = context.location.allRoutes();
     const routesByKey = new Map<string, ReturnType<LocationService['allRoutes']>[number]>();
 
     for (const route of routes) {
         routesByKey.set(edgeKey(route.fromLocationId, route.toLocationId), route);
     }
 
-    const updates = latestActivePatrolUpdates(patrolService, updateService);
+    const updates = latestActivePatrolUpdates(context.patrol, context.update);
 
     const patrolsOnLocationById = new Map<number, number>();
     const patrolsOnRouteByKey = new Map<string, number>();
@@ -136,11 +137,11 @@ export const getLocationRouteGraphData = async (_request: Request, locationServi
         patrolsOnRouteByKey.set(key, (patrolsOnRouteByKey.get(key) ?? 0) + 1);
     }
 
-    const savedLayout = parseLayout(locationService.getLocationRouteGraphLayout());
+    const savedLayout = parseLayout(context.location.getLocationRouteGraphLayout());
 
     const nodes: GraphNodeData[] = locationIds
         .map((locationId): GraphNodeData | null => {
-            const location = locationService.locationInfo(locationId);
+            const location = context.location.locationInfo(locationId);
             if (!location) {
                 return null;
             }
@@ -197,11 +198,10 @@ export const getLocationRouteGraphData = async (_request: Request, locationServi
         };
     });
 
-    return Response.ok(JSON.stringify({ nodes, edges, firstLocationId }))
-        .setHeader("Content-Type", "application/json");
+    return Response.json({ nodes, edges, firstLocationId });
 };
 
-export const setLocationRouteGraphLayout = async (request: Request, locationService: LocationService): Promise<Response> => {
+export async function setLocationRouteGraphLayout(context: Context, request: Request): Promise<Response> {
     if(request.body === undefined) {
         return Response.badRequest();
     }
@@ -221,6 +221,6 @@ export const setLocationRouteGraphLayout = async (request: Request, locationServ
     }
 
     const parsedLayout = parseLayout(layoutRaw);
-    locationService.setLocationRouteGraphLayout(JSON.stringify(parsedLayout));
+    context.location.setLocationRouteGraphLayout(JSON.stringify(parsedLayout));
     return Response.ok();
 };

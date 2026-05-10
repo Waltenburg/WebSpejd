@@ -1,36 +1,12 @@
+import { LogFilter } from "../database/logService.js";
 import type { Request } from "../request.js";
 import { Response } from "../response.js";
-import { LogService } from "../database/logService.js";
+import * as validation from "@webspejd/core/validation.js";
+import { Context } from "@webspejd/server/context.js";
 
-export const getLogs = async (request: Request, logService: LogService): Promise<Response> => {
-    const params = request.url.searchParams;
-
-    const severity = params.get("severity") ?? undefined;
-    const method = params.get("method") ?? undefined;
-    const path = params.get("path") ?? undefined;
-    const statusStr = params.get("status");
-    const sinceStr = params.get("since");
-    const untilStr = params.get("until");
-    const limitStr = params.get("limit");
-    const offsetStr = params.get("offset");
-
-    const toNumber = (value: string | null): number | undefined => {
-        if (value === null) return undefined;
-        const parsed = Number.parseInt(value, 10);
-        return Number.isNaN(parsed) ? undefined : parsed;
-    };
-
-    const logs = logService.queryLogs({
-        severity,
-        method,
-        path,
-        status: toNumber(statusStr),
-        since: toNumber(sinceStr),
-        until: toNumber(untilStr),
-        limit: toNumber(limitStr) ?? 100,
-        offset: toNumber(offsetStr),
-    });
-
+export const getLogs = async (context: Context, request: Request): Promise<Response> => {
+    const params = validation.parseUrlParams(LogFilter, request.url);
+    const logs = context.log.queryLogs(params);
     return Response.ok(JSON.stringify(logs))
         .setHeader("Content-Type", "application/json");
 };

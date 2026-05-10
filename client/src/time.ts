@@ -1,5 +1,3 @@
-import { get } from "http";
-
 const leadingZero = (num: number) => num < 10 ? '0' + num : num;
 
 export const getTime = (date: Date) => {

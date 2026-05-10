@@ -9,11 +9,10 @@ import { Endpoints } from '@webspejd/core/endpoints.js';
 import { UserType, UserCache } from './users.js';
 import { Router, parseForm, Request } from "./request.js";
 import { UpdateService, AdminService, PatrolService, LocationService, Database } from "./databaseBarrel.js";
-import { Response, send_response } from "./response.js";
+import { Response, sendResponse } from "./response.js";
 
 // ====== Utilities ======
 import { inspect } from 'util';
-import * as zod from "zod";
 import * as validation from "@webspejd/core/validation.js";
 
 // ====== Pages and HTML generation ======
@@ -35,6 +34,7 @@ import type { MandskabData, PatrolUpdateFromMandskab } from '@webspejd/core/resp
 import { SETTINGS_TABLE } from './database/database.js';
 import { readFileSync } from 'fs';
 import { env } from 'process';
+import { Context } from './context.js';
 
 
 export type { Server };
@@ -45,11 +45,6 @@ const enum SETTINGS {
 }
 
 class Server {
-    private adminService: AdminService;
-    private locationService: LocationService;
-    private patrolService: PatrolService;
-    private updateService: UpdateService;
-
     private logService: LogService;
 
     private users: UserCache;
@@ -63,15 +58,18 @@ class Server {
         locationService: LocationService, patrolService: PatrolService,
         updateService: UpdateService) {
 
-        this.adminService = adminService;
-        this.locationService = locationService;
-        this.patrolService = patrolService;
-        this.updateService = updateService;
-
         this.logService = new LogService(db);
 
+        const context: Context = {
+            location: locationService,
+            admin: adminService,
+            update: updateService,
+            patrol: patrolService,
+            log: new LogService(db),
+        };
+
         this.users = new UserCache();
-        this.router = this.createRouter(address, port, assets, this.users);
+        this.router = this.createRouter(address, port, assets, context, this.users);
 
         const numberOfPosts = locationService.allLocationIds().length;
         const numberOfPatrols = patrolService.allPatrolIds().length;
@@ -86,7 +84,7 @@ class Server {
 
             try {
                 response = await this.router.handleRequest(req);
-                send_response(connection, response);
+                sendResponse(connection, response);
             } catch (softError) {
                 console.error(softError);
                 errorMessage = softError instanceof Error ? softError.message : String(softError);
@@ -145,8 +143,8 @@ class Server {
             });
     }
 
-    private createRouter(address: string, port: number, assets: string, users: UserCache): Router {
-        return new Router(address, port, users)
+    private createRouter(address: string, port: number, assets: string, context: Context, users: UserCache): Router {
+        return new Router(address, port, context, users)
             // ================================ Asset and script directories ==================================
             .assetDir("/assets", assets)
             .assetDir("/js", `client/target`)
@@ -164,74 +162,71 @@ class Server {
             // ================================ Authentication Endpoints ==================================
             .route(Endpoints.Login, UserType.None, this.login)
             .route(Endpoints.Logout, UserType.None, this.logout)
-            
+
             // ================================ Mandskab Endpoints ==================================
             .route(Endpoints.MandskabDeletePatrolUpdate, UserType.Post, this.mandskabDeleteUpdate)
             .route(Endpoints.MandskabSendPatrolUpdate, UserType.Post, this.makePatrolUpdate)
             .route(Endpoints.GetMandskabData, UserType.Post, this.locationDataForMandskab)
-            
+
             // ================================ Master Pages Endpoints ==================================
-            .route(Endpoints.MainMasterPage, UserType.Master, pages.mainMasterPage, this.locationService, this.updateService, this.patrolService)
-            .route(Endpoints.LocationRouteConfigPage, UserType.Master, pages.locatonAndRouteConfigPage, this.locationService, this.updateService, this.patrolService)
+            .route(Endpoints.MainMasterPage, UserType.Master, pages.mainMasterPage)
+            .route(Endpoints.LocationRouteConfigPage, UserType.Master, pages.locatonAndRouteConfigPage)
             .route(Endpoints.LocationRouteGraphPage, UserType.Master, pages.locationRouteGraphPage)
-            .route(Endpoints.PatrolConfigPage, UserType.Master, pages.patrolConfigPage, this.patrolService)
-            .route(Endpoints.MasterPatrolPage, UserType.Master, pages.patrolPage, this.patrolService, this.locationService, this.updateService)
-            .route(Endpoints.MasterAddPatrolUpdatePage, UserType.Master, pages.addPatrolUpdatePage, this.patrolService, this.locationService)
-            .route(Endpoints.MasterLocationPage, UserType.Master, pages.locationPage, this.locationService, this.updateService, this.patrolService)
+            .route(Endpoints.PatrolConfigPage, UserType.Master, pages.patrolConfigPage)
+            .route(Endpoints.MasterPatrolPage, UserType.Master, pages.patrolPage)
+            .route(Endpoints.MasterAddPatrolUpdatePage, UserType.Master, pages.addPatrolUpdatePage)
+            .route(Endpoints.MasterLocationPage, UserType.Master, pages.locationPage)
             .route(Endpoints.MasterHeartbeat, UserType.Master, async () => Response.ok())
-            .route(Endpoints.GetLocationRouteGraphData, UserType.Master, LocationRouteGraphHandler.getLocationRouteGraphData, this.locationService, this.patrolService, this.updateService)
-            .route(Endpoints.SetLocationRouteGraphLayout, UserType.Master, LocationRouteGraphHandler.setLocationRouteGraphLayout, this.locationService)
-            
+            .route(Endpoints.GetLocationRouteGraphData, UserType.Master, LocationRouteGraphHandler.getLocationRouteGraphData)
+            .route(Endpoints.SetLocationRouteGraphLayout, UserType.Master, LocationRouteGraphHandler.setLocationRouteGraphLayout)
+
             // ================================ Route Config Endpoints ================================
-            .route(Endpoints.AddRoute, UserType.Master, RouteConfigHandler.addRoute, this.locationService)
-            .route(Endpoints.DeleteRoute, UserType.Master, RouteConfigHandler.deleteRoute, this.locationService)
-            .route(Endpoints.ChangeRouteStatus, UserType.Master, RouteConfigHandler.changeRouteStatus, this.locationService)
-            .route(Endpoints.GetRouteTableRow, UserType.Master, RouteConfigHandler.getRouteConfigTableRow, this.locationService)
-            .route(Endpoints.GetRoutesTable, UserType.Master, RouteConfigHandler.getRouteConfigTable, this.locationService)
-            
+            .route(Endpoints.AddRoute, UserType.Master, RouteConfigHandler.addRoute)
+            .route(Endpoints.DeleteRoute, UserType.Master, RouteConfigHandler.deleteRoute)
+            .route(Endpoints.ChangeRouteStatus, UserType.Master, RouteConfigHandler.changeRouteStatus)
+            .route(Endpoints.GetRouteTableRow, UserType.Master, RouteConfigHandler.getRouteConfigTableRow)
+            .route(Endpoints.GetRoutesTable, UserType.Master, RouteConfigHandler.getRouteConfigTable)
+
             // ================================ Patrol Update Endpoints ================================
-            .route(Endpoints.GetPatrolUpdatesTable, UserType.Master, PatrolUpdatesHandler.getPatrolUpdatesTable, this.updateService, this.locationService, this.patrolService)
+            .route(Endpoints.GetPatrolUpdatesTable, UserType.Master, PatrolUpdatesHandler.getPatrolUpdatesTable)
             .route(Endpoints.DeletePatrolUpdate, UserType.Master, this.masterDeletePatrolUpdate)
             .route(Endpoints.AddPatrolUpdate, UserType.Master, this.makeMasterBulkPatrolUpdates)
-            
-            // ================================ Patrol Status Endpoints ================================
-            .route(Endpoints.GetPatrolStatusTable, UserType.Master, PatrolStatusHandler.getPatrolStatusTable, this.locationService, this.patrolService, this.updateService)
-            .route(Endpoints.ChangePatrolStatus, UserType.Master, PatrolConfigHandler.changePatrolStatus, this.patrolService)
 
+            // ================================ Patrol Status Endpoints ================================
+            .route(Endpoints.GetPatrolStatusTable, UserType.Master, PatrolStatusHandler.getPatrolStatusTable)
+            .route(Endpoints.ChangePatrolStatus, UserType.Master, PatrolConfigHandler.changePatrolStatus)
 
             // ================================= Patrol config Endpoints ================================
-            .route(Endpoints.AddPatrol, UserType.Master, PatrolConfigHandler.addPatrol, this.patrolService)
-            .route(Endpoints.DeletePatrol, UserType.Master, PatrolConfigHandler.deletePatrol, this.patrolService)
-            .route(Endpoints.AlterPatrol, UserType.Master, PatrolConfigHandler.alterPatrolNumberAndName, this.patrolService)
-            .route(Endpoints.GetPatrolConfigTable, UserType.Master, PatrolConfigHandler.getPatrolConfigTable, this.patrolService)
-            .route(Endpoints.GetPatrolConfigTableBody, UserType.Master, PatrolConfigHandler.getPatrolConfigTableBody, this.patrolService)
-            .route(Endpoints.GetPatrolConfigTableRow, UserType.Master, PatrolConfigHandler.getPatrolConfigTableRow, this.patrolService)
-            .route(Endpoints.GetPatrolConfigTableRenameRow, UserType.Master, PatrolConfigHandler.getRenamePatrolRow, this.patrolService)
+            .route(Endpoints.AddPatrol, UserType.Master, PatrolConfigHandler.addPatrol)
+            .route(Endpoints.DeletePatrol, UserType.Master, PatrolConfigHandler.deletePatrol)
+            .route(Endpoints.AlterPatrol, UserType.Master, PatrolConfigHandler.alterPatrolNumberAndName)
+            .route(Endpoints.GetPatrolConfigTable, UserType.Master, PatrolConfigHandler.getPatrolConfigTable)
+            .route(Endpoints.GetPatrolConfigTableBody, UserType.Master, PatrolConfigHandler.getPatrolConfigTableBody)
+            .route(Endpoints.GetPatrolConfigTableRow, UserType.Master, PatrolConfigHandler.getPatrolConfigTableRow)
+            .route(Endpoints.GetPatrolConfigTableRenameRow, UserType.Master, PatrolConfigHandler.getRenamePatrolRow)
 
             // ================================ Location Status Endpoints ================================
-            .route(Endpoints.GetLocationStatusTable, UserType.Master, LocationStatusHandler.getLocationStatusTable, this.locationService)
+            .route(Endpoints.GetLocationStatusTable, UserType.Master, LocationStatusHandler.getLocationStatusTable)
 
             // ================================ Location Config Endpoints ============================
-            .route(Endpoints.AddLocation, UserType.Master, LocationConfigHandler.addLocation, this.locationService)
-            .route(Endpoints.DeleteLocation, UserType.Master, LocationConfigHandler.deleteLocation, this.locationService)
-            .route(Endpoints.ChangeLocationStatus, UserType.Master, LocationConfigHandler.changeLocationStatus, this.locationService)
-            .route(Endpoints.RenameLocation, UserType.Master, LocationConfigHandler.renameLocation, this.locationService)
-            .route(Endpoints.GetLocationConfigTableRow, UserType.Master, LocationConfigHandler.getLocationConfigTableRow, this.locationService)
-            .route(Endpoints.GetLocationConfigTable, UserType.Master, LocationConfigHandler.getLocationConfigTable, this.locationService)
-            .route(Endpoints.GetLocationConfigTableBody, UserType.Master, LocationConfigHandler.getLocationConfigTableBody, this.locationService)
-            .route(Endpoints.GetRenameLocationRow, UserType.Master, LocationConfigHandler.getRenameLocationRow, this.locationService)
-            .route(Endpoints.MakeLocationFirstLocation, UserType.Master, LocationConfigHandler.makeLocationFirstLocation, this.locationService)
-            .route(Endpoints.SetInfoOnMandskabPage, UserType.Master, LocationConfigHandler.setInfoOnMandskabPage, this.locationService)
+            .route(Endpoints.AddLocation, UserType.Master, LocationConfigHandler.addLocation)
+            .route(Endpoints.DeleteLocation, UserType.Master, LocationConfigHandler.deleteLocation)
+            .route(Endpoints.ChangeLocationStatus, UserType.Master, LocationConfigHandler.changeLocationStatus)
+            .route(Endpoints.RenameLocation, UserType.Master, LocationConfigHandler.renameLocation)
+            .route(Endpoints.GetLocationConfigTableRow, UserType.Master, LocationConfigHandler.getLocationConfigTableRow)
+            .route(Endpoints.GetLocationConfigTable, UserType.Master, LocationConfigHandler.getLocationConfigTable)
+            .route(Endpoints.GetLocationConfigTableBody, UserType.Master, LocationConfigHandler.getLocationConfigTableBody)
+            .route(Endpoints.GetRenameLocationRow, UserType.Master, LocationConfigHandler.getRenameLocationRow)
+            .route(Endpoints.MakeLocationFirstLocation, UserType.Master, LocationConfigHandler.makeLocationFirstLocation)
+            .route(Endpoints.SetInfoOnMandskabPage, UserType.Master, LocationConfigHandler.setInfoOnMandskabPage)
 
             // =============================== Location password Endpoints ================================
-            .route(Endpoints.GetLocationPasswords, UserType.Master, LocationPasswordHandler.getLocationPasswords, this.adminService, this.locationService)
-            .route(Endpoints.AddLocationPassword, UserType.Master, LocationPasswordHandler.addLocationPassword, this.adminService)
-            .route(Endpoints.DeleteLocationPassword, UserType.Master, LocationPasswordHandler.deleteLocationPassword, this.adminService)
+            .route(Endpoints.GetLocationPasswords, UserType.Master, LocationPasswordHandler.getLocationPasswords)
+            .route(Endpoints.AddLocationPassword, UserType.Master, LocationPasswordHandler.addLocationPassword)
+            .route(Endpoints.DeleteLocationPassword, UserType.Master, LocationPasswordHandler.deleteLocationPassword)
 
             // ================================ Logs Endpoints ================================
-            .route(Endpoints.GetLogs, UserType.Master, LogsHandler.getLogs, this.logService)
-
-
+            .route(Endpoints.GetLogs, UserType.Master, LogsHandler.getLogs)
     }
 
     /**
@@ -249,10 +244,10 @@ class Server {
     /**
      * Handle login request.
      */
-    login = async (req: Request): Promise<Response> => {
+    login = async (context: Context, req: Request): Promise<Response> => {
         const password = req.headers['password'];
         const identifier = req.headers['id'];
-        const locationId = this.adminService.authenticate(password);
+        const locationId = context.admin.authenticate(password);
         if (locationId === undefined) {
             return Response.unauthorized();
         }
@@ -261,7 +256,7 @@ class Server {
             .setHeader("isMaster", user.isMasterUser().toString());
     }
 
-    logout = async (_request: Request): Promise<Response> => {
+    logout = async (_context: Context, _request: Request): Promise<Response> => {
         return Response.redirect("/")
             .setHeader("Set-Cookie", "identifier=deleted; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT");
     }
@@ -270,42 +265,43 @@ class Server {
     /**
      * Get information about post.
      */
-    locationDataForMandskab = async (req: Request): Promise<Response> => {
+    locationDataForMandskab = async (context: Context, req: Request): Promise<Response> => {
         const user = req.user;
 
-        const location = this.locationService.locationInfo(user.locationId);
+        const location = context.location.locationInfo(user.locationId);
         if (location === undefined) {
             return Response.notFound()
                 .setContent(`post ${user.locationId} not found`);
         }
 
-        let towardsLocation = this.locationService.patrolsTowardsLocation(user.locationId);
+        let towardsLocation = context.location.patrolsTowardsLocation(user.locationId);
 
         // if the location is the first location, include patrols that have no patrol update yet
-        if (location.id === this.locationService.getFirstLocationId()) {
-            const patrolsWithNoUpdates = this.patrolService.allPatrolsWithNoUpdates();
+        if (location.id === context.location.getFirstLocationId()) {
+            const patrolsWithNoUpdates = context.patrol.allPatrolsWithNoUpdates();
             towardsLocation = towardsLocation.concat(patrolsWithNoUpdates);
         }
 
-        const patrolsOnLocation = this.locationService.patrolsOnLocation(user.locationId);
-        const routesFromLocation = this.locationService.allRoutesFromLocation(user.locationId)
+        const patrolsOnLocation = context.location.patrolsOnLocation(user.locationId);
+        const routesFromLocation = context.location.allRoutesFromLocation(user.locationId)
         const openRoutes = routesFromLocation.filter(route => route.is_open);
         const nextLocations = openRoutes
-            .map(route => this.locationService.locationInfo(route.toLocationId))
+            .map(route => context.location.locationInfo(route.toLocationId))
             .filter(location => location !== undefined);
 
-        const latestUpdates = this.updateService.updatesAtLocation(user.locationId, SETTINGS.NUMBER_OF_UPDATES_SEND_TO_CLIENT)
+        const latestUpdates = context.update
+            .updatesAtLocation(user.locationId, SETTINGS.NUMBER_OF_UPDATES_SEND_TO_CLIENT)
             .map(update => {
                 return {
                     ...update,
-                    patrol: this.patrolService.patrolInfo(update.patrolId),
-                    targetLocationName: this.locationService.locationInfo(update.targetLocationId)?.name || "Ukendt destination"
+                    patrol: context.patrol.patrolInfo(update.patrolId),
+                    targetLocationName: context.location.locationInfo(update.targetLocationId)?.name || "Ukendt destination"
                 };
             });
 
         const data: MandskabData = {
-            patrolsOnLocation: patrolsOnLocation.map(p => this.patrolService.patrolInfo(p)),
-            patrolsTowardsLocation: towardsLocation.map(p => this.patrolService.patrolInfo(p)),
+            patrolsOnLocation: patrolsOnLocation.map(p => context.patrol.patrolInfo(p)),
+            patrolsTowardsLocation: towardsLocation.map(p => context.patrol.patrolInfo(p)),
             location: location,
             routesTo: nextLocations,
             latestUpdates: latestUpdates
@@ -315,8 +311,8 @@ class Server {
         return Response.ok().setContent(JSON.stringify(data));
     }
 
-    infoForMandskab = async (_req: Request): Promise<Response> => {
-        const info = this.locationService.getParsedMandskabPageInfo();
+    infoForMandskab = async (context: Context, _req: Request): Promise<Response> => {
+        const info = context.location.getParsedMandskabPageInfo();
         return Response.ok().setContent(info);
     }
 
@@ -338,7 +334,7 @@ class Server {
      * @param req the http request
      * @return Promise of a response to send to client
      */
-    makePatrolUpdate = async (request: Request): Promise<Response> => {
+    makePatrolUpdate = async (context: Context, request: Request): Promise<Response> => {
         const user = request.user;
         const updateHeader = request.headers['update'] //{PatolId}%{targetLocationID}
 
@@ -358,19 +354,19 @@ class Server {
             targetLocationId: update.targetLocationId
         };
 
-        const thisIsFirstLocation = user.locationId === this.locationService.getFirstLocationId();
-        if (!this.updateService.isPatrolUpdateValid(checkin, true, true, thisIsFirstLocation)) {
+        const thisIsFirstLocation = user.locationId === context.location.getFirstLocationId();
+        if (!context.update.isPatrolUpdateValid(checkin, true, true, thisIsFirstLocation)) {
             return Response.badRequest();
         }
 
-        const checkinID = this.updateService.updatePatrol(checkin);
+        const checkinID = context.update.updatePatrol(checkin);
 
         //Send id back to client
         return Response.ok()
             .setHeader("checkinID", checkinID.toString());
     }
 
-    makeMasterBulkPatrolUpdates = async (request: Request): Promise<Response> => {
+    makeMasterBulkPatrolUpdates = async (context: Context, request: Request): Promise<Response> => {
         if(request.body === undefined) {
             return Response.badRequest();
         }
@@ -404,38 +400,35 @@ class Server {
         // This checkin is made by an admin, so we skip route validation and
         // current equals target check. Also, we allow the target to be the
         // first location.
-        const allValid = patrolUpdates.every(update => this.updateService.isPatrolUpdateValid(update, false, false, true, false));
+        const allValid = patrolUpdates.every(update => context.update.isPatrolUpdateValid(update, false, false, true, false));
         if (!allValid) {
             console.error("One or more invalid patrol updates in master bulk update:", patrolUpdates);
             return Response.badRequest();
         }
 
-        this.updateService.batchUpdatePatrol(patrolUpdates);
+        context.update.batchUpdatePatrol(patrolUpdates);
 
         return Response.ok();
     }
 
 
-    masterDeletePatrolUpdate = async (request: Request): Promise<Response> => {
+    masterDeletePatrolUpdate = async (context: Context, request: Request): Promise<Response> => {
         if(request.body === undefined) {
             return Response.badRequest();
         }
         const form = parseForm(request.body);
         const updateId = Number.parseInt(form["patrolUpdateId"]);
-        const succes = this.updateService.deleteUpdate(updateId);
+        const succes = context.update.deleteUpdate(updateId);
         if (!succes) {
             return Response.notFound().setContent("Patrol update not found");
         }
         return Response.ok();
     }
 
-    mandskabDeleteUpdate = async (request: Request): Promise<Response> => {
-        const checkinId = validation.parseUrlParams(
-            zod.object({ patrolUpdateId: validation.AnyNumber }),
-            request.url
-        ).patrolUpdateId;
+    mandskabDeleteUpdate = async (context: Context, request: Request): Promise<Response> => {
+        const { patrolUpdateId: checkinId } = validation.parseUrlParams(validation.PatrolUpdateId, request.url);
 
-        const checkin = this.updateService.updateById(checkinId);
+        const checkin = context.update.updateById(checkinId);
         if(checkin === undefined) {
             return Response.notFound();
         }
@@ -446,7 +439,7 @@ class Server {
         const checkinIsRecent = checkin.time.getTime() > Date.now() - SETTINGS.MAX_AGE_OF_UPDATE_THAT_CAN_BE_DELETED_BY_MANDSKAB;
 
         if (requestAndCheckinMatch && checkinIsRecent) {
-            this.updateService.deleteUpdate(checkinId);
+            context.update.deleteUpdate(checkinId);
             return Response.ok();
         }
         return Response.forbidden();

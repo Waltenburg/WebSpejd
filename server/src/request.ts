@@ -1,7 +1,7 @@
 import { User, UserCache, UserType } from "./users.js";
 import * as http from 'http'
 import { Response } from "./response.js";
-import type { ServiceBase } from "./databaseBarrel.js";
+import { Context } from "@webspejd/server/context.js";
 
 export interface Request {
     user: User;
@@ -12,13 +12,15 @@ export interface Request {
 }
 
 export class Router {
+    private context: Context;
     private users: UserCache;
     private address: string;
     private port: number;
     private routes: Route[];
     private assetDirs: AssertDir[];
 
-    constructor(address: string, port: number, users: UserCache) {
+    constructor(address: string, port: number, context: Context, users: UserCache) {
+        this.context = context;
         this.users = users;
         this.address = address;
         this.port = port;
@@ -40,14 +42,13 @@ export class Router {
      * @param path - The URL endpoint path.
      * @param userType - Required authorization level.
      * @param func - Handler receiving `(Request, ...services)`.
-     * @param services - Instances of `ServiceBase` to inject into the handler. If none, it behaves like a normal route.
      * @returns `this` (instance of `Router`) for chaining.
      */
-    route<T extends ServiceBase[]>(path: string, userType: UserType, func: RouteFunction<T>, ...services: T): Router {
+    route(path: string, userType: UserType, func: RouteFunction): Router {
         this.routes.push({
             userType: userType,
             path: path,
-            func: (req: Request) => func(req, ...services)
+            func: func
         });
         return this;
     }
@@ -99,7 +100,7 @@ export class Router {
                 return Response.unauthorized().setContent("Not authorized");
             }
 
-            return await route.func(request);
+            return await route.func(this.context, request);
         } catch (err) {
             console.error(err);
             let response = Response.serverError();
@@ -189,12 +190,12 @@ export const parseForm = (body: string | null): Record<string, string> => {
     }, {} as Record<string, string>);
 }
 
-type RouteFunction<T extends ServiceBase[]> = (request: Request, ...services: T) => Promise<Response>;
+type RouteFunction = (context: Context, request: Request) => Promise<Response>;
 
 interface Route {
     userType: UserType;
     path: string;
-    func: RouteFunction<any>
+    func: RouteFunction
 }
 
 

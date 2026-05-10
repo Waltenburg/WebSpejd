@@ -36,7 +36,7 @@ export abstract class ServiceBase {
 export class Database {
     // private readonly dbPath: string;
     private readonly db: SQLite.Database;
-    
+
     /** Creates a new SQLite database wrapper.
      * @param dbPath the path to the SQLite database file. Value `:memory:` for in-memory database.
      * @param resetCheckins if `true`, all checkins will be deleted from the database
@@ -48,18 +48,18 @@ export class Database {
            dbDisk.pragma('journal_mode = DELETE');
            const buffer = dbDisk.serialize();
            dbDisk.close();
-           
+
            // @ts-expect-error
            this.db = SQLite(buffer);
-           
+
         }
-        else{
+        else {
             this.db = new SQLite(dbPath);
         }
-        
+
         this.db.pragma('journal_mode = WAL');
         this.db.pragma('foreign_keys = ON');
-        
+
         // Reset checkins if requested
         if(resetCheckins) {
             this.db.prepare("DELETE FROM PatrolUpdates").run();

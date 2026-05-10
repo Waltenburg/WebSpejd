@@ -1,6 +1,7 @@
-import { Marked, Token, Tokens } from "marked";
+import { Marked, Tokens } from "marked";
 import { LOCATION_TABLE, ServiceBase, SETTINGS_TABLE } from "./database.js";
-import { Location, Route } from "@webspejd/core/types";
+import { Location, Route } from "@webspejd/core/types.js";
+import * as validation from "@webspejd/core/validation.js";
 
 export const enum SortType {
     TOPOLOGICAL = "TOPOLOGICAL",
@@ -33,7 +34,7 @@ export class LocationService extends ServiceBase {
         return rows.map((row) => row.patrolId);
     }
 
-    
+
     /**
      * Get patrols that are currently moving towards a location.
      * @param locationID the id of the location.
@@ -53,9 +54,9 @@ export class LocationService extends ServiceBase {
         return rows.map((row) => row.patrolId);
     }
 
+
     /**
      * Get ids of patrols that are checked out of a location.
-     *
      *
      * @param locationId the id of the location the patrols have leaved
      * @returns a list of patrol ids
@@ -70,50 +71,89 @@ export class LocationService extends ServiceBase {
         return rows.map((row) => row.patrolId);
     }
 
-    private convertFromDBRoute(dbRoutes: Route[]): Route[] {
-        return dbRoutes.map((route) => ({
-            ...route,
-            //@ts-expect-error
-            is_open: route.is_open === 1,
-        }));
-    }
 
+    /**
+     * Get information about route.
+     *
+     * @param routeId the id of the route tot get information from.
+     * @returns information about the route.
+     */
     routeInfo(routeId: number): Route | undefined {
-        const row = this.prepare("SELECT * FROM Route WHERE id = ?").get(routeId) as Route | undefined;
-        return row ? this.convertFromDBRoute([row])[0] : undefined;
+        const row = this.prepare("SELECT * FROM Route WHERE id = ?").get(routeId);
+        return Route.safeParse(row).data;
     }
 
+
+    /**
+     * Get a list of all routes available.
+     *
+     * @returns a list of all routes available.
+     */
     allRoutes(): Route[] {
-        const rows = this.prepare("SELECT id, fromLocationId, toLocationId, is_open, distance FROM Route").all() as Route[];
-        return this.convertFromDBRoute(rows);
+        const rows = this.prepare("SELECT id, fromLocationId, toLocationId, is_open, distance FROM Route").all();
+        return validation.zod.array(Route).parse(rows);
     }
 
-    isRouteAvailable(currentLocationId: number, targetLocationId: number): boolean{
-        const route = this.prepare("SELECT * FROM Route WHERE fromLocationId = ? AND toLocationId = ? AND is_open = 1").get(currentLocationId, targetLocationId);
+
+    /**
+      * Check if there is a route from `fromLocationId` to `toLocationId`.
+      *
+      * @param fromLocationId the first location id.
+      * @param toLocationId the second location id.
+      * @returns true if there is a route between the two locations; false otherwise.
+      */
+    isRouteAvailable(fromLocationId: number, toLocationId: number): boolean{
+        const route = this.prepare("SELECT * FROM Route WHERE fromLocationId = ? AND toLocationId = ? AND is_open = 1")
+            .get(fromLocationId, toLocationId);
         return route != undefined;
     }
 
+
+    /**
+      * Get a list of all routes going from a location.
+      *
+      * @param locationId the id of the location.
+      * @returns a list of all routes going from the location.
+      */
     allRoutesFromLocation(locationId: number): Route[] {
-        const routes = (this.prepare("SELECT * FROM Route WHERE fromLocationId = ?").all(locationId) as Route[])
-        return this.convertFromDBRoute(routes);
+        const rows = (this.prepare("SELECT * FROM Route WHERE fromLocationId = ?").all(locationId))
+        return validation.zod.array(Route).parse(rows);
     }
 
+
+    /**
+      * Get a list of all routes going to a location.
+      *
+      * @param locationId the id of the location.
+      * @returns a list of all routes going to the location.
+      */
     allRoutesToLocation(locationId: number): Route[] {
-        const routes = this.prepare("SELECT * FROM Route WHERE toLocationId = ?").all(locationId) as Route[];
-        return this.convertFromDBRoute(routes);
+        const rows = this.prepare("SELECT * FROM Route WHERE toLocationId = ?").all(locationId);
+        return validation.zod.array(Route).parse(rows);
     }
 
+
+    /**
+     * Add a route to the database.
+     *
+     * @param fromLocationId the location where the route starts.
+     * @param toLocationId the location where the route ends.
+     * @param open true if the route is open; false otherwise.
+     * @returns true if the route is created; false otherwise.
+     */
     addRoute(fromLocationId: number, toLocationId: number, open: boolean): boolean {
-        const existingRoute = this.prepare("SELECT 1 FROM Route WHERE fromLocationId = ? AND toLocationId = ?").get(fromLocationId, toLocationId);
+        const existingRoute = this.prepare("SELECT 1 FROM Route WHERE fromLocationId = ? AND toLocationId = ?")
+            .get(fromLocationId, toLocationId);
         if (existingRoute) {
             return false; // already exists
         }
+
         const result = this.prepare("INSERT INTO Route (fromLocationId, toLocationId, is_open) VALUES (?, ?, ?)")
             .run(fromLocationId, toLocationId, open ? 1 : 0);
-        if (result.changes ===0)
+        if (result.changes ===0) {
             return false;
+        }
 
-        
         this.lastRouteChangeTime = Date.now();
         return true;
     }
@@ -126,16 +166,20 @@ export class LocationService extends ServiceBase {
 
     deleteRoute(routeId: number): void {
         let result = this.prepare("DELETE FROM Route WHERE id = ?").run(routeId);
-        if (result.changes > 0)
+        if (result.changes > 0) {
             this.lastRouteChangeTime = Date.now();
+        }
     }
+
+
     /**
      * Get information about a location.
      * @param locationId the id of the location
      * @return information about the location or `undefined` if not found
      */
     locationInfo(locationId: number): Location | undefined{
-        return this.prepare("SELECT * FROM Location WHERE id = ?").get(locationId) as Location | undefined;
+        const row = this.prepare("SELECT * FROM Location WHERE id = ?").get(locationId);
+        return Location.safeParse(row).data;
     }
 
 
@@ -144,39 +188,60 @@ export class LocationService extends ServiceBase {
      * @param name Display name of the location.
      * @param team Team responsible for the location.
      * @param open Whether the location is open.
-     * @returns true if the location was added, false if it already exists or insertion failed.
+     * @returns The add the id of the added location.
      */
-    addLocation(name: string, team: string, open: boolean): number | null {
-        const existingLocation = this.prepare(`SELECT 1 FROM ${LOCATION_TABLE.TABLE_NAME} WHERE ${LOCATION_TABLE.NAME} = ?`).get(name);
+    addLocation(name: string, team: string, open: boolean): number | undefined {
+        const existingLocation = this.prepare(`SELECT 1 FROM ${LOCATION_TABLE.TABLE_NAME} WHERE ${LOCATION_TABLE.NAME} = ?`)
+            .get(name);
+
         if (existingLocation) {
-            return null; // already exists
+            Location.safeParse(existingLocation).data?.id;
         }
+
         const result = this.prepare(`INSERT INTO ${LOCATION_TABLE.TABLE_NAME} (${LOCATION_TABLE.NAME}, ${LOCATION_TABLE.TEAM}, ${LOCATION_TABLE.OPEN}) VALUES (?, ?, ?)`)
-        .run(name, team, open ? 1 : 0);
-        if (result.changes === 0) {
-            return null;
+            .run(name, team, open ? 1 : 0);
+
+        const locationIsNotAdded = result.changes === 0
+        if (locationIsNotAdded) {
+            return undefined;
         }
-        if(result.changes > 0)
+
+        if(result.changes > 0) {
             this.lastRouteChangeTime = Date.now();
+        }
+
         return result.lastInsertRowid as number;
     }
 
-    renameLocation(locationId: number, name?: string, team?: string): boolean {
+    /**
+     * Change information about a location.
+     *
+     * @param locationId The id of the location to rename.
+     * @param name The new name of the location.
+     * @param team The new team of the location.
+     * @returns true if the change succeeded; false otherwise.
+     */
+    changeLocation(locationId: number, name?: string, team?: string): boolean {
         const location = this.locationInfo(locationId);
         if (!location) {
             return false;
         }
+
         const newName = name ?? location.name;
         const newTeam = team ?? location.team;
+
         const result = this.prepare(`UPDATE ${LOCATION_TABLE.TABLE_NAME} SET ${LOCATION_TABLE.NAME} = ?, ${LOCATION_TABLE.TEAM} = ? WHERE id = ?`)
             .run(newName, newTeam, locationId);
+
         return result.changes > 0;
     }
 
+
     /**
      * Delete a location.
-     * @param locationId the id of the location to delete
-     * @returns `true` if the location was deleted, `false` if not found
+     *
+     * @param locationId The id of the location to delete.
+     * @returns `true` if the location was deleted, `false` if not found.
      */
     deleteLocation(locationId: number): boolean {
         const result = this.prepare(`DELETE FROM ${LOCATION_TABLE.TABLE_NAME} WHERE id = ?`).run(locationId);
@@ -184,6 +249,7 @@ export class LocationService extends ServiceBase {
             this.lastRouteChangeTime = Date.now();
         return result.changes > 0;
     }
+
 
     /**
      * Change status of location.
@@ -334,7 +400,6 @@ export class LocationService extends ServiceBase {
 
         // 5. Process Queue (Kahn's Algorithm with Priority)
         while (sortedIds.length < allLocations.length) {
-            
             // If queue is empty but we haven't processed all nodes, we have a CYCLE.
             if (queue.length === 0) {
                 // Heuristic: Pick the unvisited node with the lowest In-Degree (break the weakest link)
